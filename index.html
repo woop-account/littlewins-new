@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Google Tag Manager (tracking). Loads on page open; consent banner still to be added. -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-WRMDVPJH"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <title>Little Wins for brands</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -540,6 +547,11 @@ const SRC=(()=>{let v=null;try{v=JSON.parse(sessionStorage.getItem('lwsrc'))}cat
   return v})();
 const STEPS=['country','life_stage','goal','actions','price','details'];
 let seenStep=-1,seenResult='',formStarted=false;
+/* Ad-campaign events (Tag Manager sends these to OpenAI Ads). Each fires once per visit. brief_started: first click in the planner or on a button that opens it. brief_reviewed: reached the final contact form. lead_created: the brief was sent (see the submit code). */
+const once=k=>{try{if(sessionStorage.getItem('lw_'+k))return false;sessionStorage.setItem('lw_'+k,'1')}catch(e){if(once[k])return false;once[k]=1}return true};
+const briefStarted=()=>{if(once('started'))track('lw_brief_started')};
+const briefReviewed=()=>{briefStarted();if(once('reviewed'))track('lw_brief_reviewed')};
+const newEventId=()=>'lw-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 
 /* ===== Case studies =====
    Source: "Little Wins case studies for the landing page" sheet, Case studies tab (copied 14 Dec 2026).
@@ -725,7 +737,7 @@ const picked=()=>A.filter(a=>st.pick[a[0]]);
 
 function renderStep(){
   const n=st.step;
-  if(n!==seenStep&&!$('v-plan').hidden){seenStep=n;track('lw_step_view',{step:n+1,step_name:STEPS[n]})}
+  if(n!==seenStep&&!$('v-plan').hidden){seenStep=n;track('lw_step_view',{step:n+1,step_name:STEPS[n]});if(n===5)briefReviewed()}
   document.querySelectorAll('.step').forEach(e=>e.hidden=+e.dataset.s!==n);
   $('direct').hidden=n===5;$('prog').hidden=false;
   $('prog').innerHTML=[0,1,2,3,4,5].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('');
@@ -872,13 +884,15 @@ $('lead').addEventListener('submit',e=>{
   const from=['utm_source','utm_medium','utm_campaign','utm_content'].map(k=>SRC[k]).filter(Boolean).join(' / ');
   const text=summary(share)+(from?'\nCame from: '+from:'')+'\n\n'+Object.keys(L).filter(k=>d[k]).map(k=>L[k]+': '+d[k]).join('\n');
   const show=(ok)=>{$('lead').hidden=true;$('done').hidden=false;$('done').innerHTML=ok?'<h3>Thank you. Your '+(share==='contact'?'details are':'brief is')+' with our team.</h3><p>We reply within 2 working days. Any further questions? Write to us at <a class="tlink" href="mailto:growth@woop.world">growth@woop.world</a></p><p class="meanwhile">While you wait, take a look:</p><div class="peek"><a href="https://littlewinsdemo.woop.world/" target="_blank" rel="noopener"><b>Mom Journey Demo →</b><span>See how a mom experiences Little Wins.</span></a><a href="https://audiences.woop.world/" target="_blank" rel="noopener"><b>WOOP Audience Scale →</b><span>Explore the scale and depth of the audiences WOOP can engage today.</span></a></div><a class="btn out" href="#">Back to Little Wins</a>':'<h3>Your brief has not been sent</h3><p>'+(LEAD_ENDPOINT?'Something went wrong on our side. ':'Sending from this page is not switched on yet. ')+'Please copy the text below and email it to our team, who will reply: <a class="tlink" href="mailto:growth@woop.world">growth@woop.world</a></p><pre id="sum"></pre><button type="button" class="btn out" id="copy">Copy my '+(share==='contact'?'details':'plan')+'</button> <span id="cpd"></span>';if(!ok){$('sum').textContent=text;$('copy').onclick=()=>navigator.clipboard.writeText(text).then(()=>$('cpd').textContent='Copied',()=>$('cpd').textContent='Select the text above to copy it')}if(ok){$('v-plan').classList.add('sent');scrollTo(0,0)}else $('done').scrollIntoView({block:'center'})};
-  const done=ok=>{track('lw_lead_submit',{result:ok?'sent':'not_sent'});if(ok)track('generate_lead',{country:d.country});show(ok)};
+  const eventId=newEventId();
+  const done=ok=>{track('lw_lead_submit',{result:ok?'sent':'not_sent'});if(ok){track('generate_lead',{country:d.country});track('lw_lead_created',{eventId})}show(ok)};
   if(!LEAD_ENDPOINT){done(false);return}
-  fetch(LEAD_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({plan:summary(share),text,submittedAt:new Date().toISOString(),source:SRC},d))}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{if(!j.ok)throw 0;done(true)}).catch(()=>done(false));
+  fetch(LEAD_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({plan:summary(share),text,submittedAt:new Date().toISOString(),source:SRC,eventId,page:location.href.split('#')[0],utm_source:SRC.utm_source||'',utm_medium:SRC.utm_medium||'',utm_campaign:SRC.utm_campaign||'',utm_content:SRC.utm_content||'',utm_term:SRC.utm_term||''},d))}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{if(!j.ok)throw 0;done(true)}).catch(()=>done(false));
 });
 
 /* every link and button, and what was chosen in the planner (runs before the page redraws) */
 document.addEventListener('click',e=>{
+  if(e.target.closest&&(e.target.closest('#v-plan')||e.target.closest('a[href="#plan"]')))briefStarted();
   const b=e.target.closest('button,a');if(!b)return;const d=b.dataset;
   const pick=d.c!=null?['country',C[+d.c].k]:d.st?['life_stage',d.st]:d.g?['goal',d.g]:d.a?['action',d.a]:d.mode?['price_view',d.mode]:null;
   if(pick){const on=b.getAttribute('aria-pressed')!=='true';if(on||d.c!=null)track('lw_select',{field:pick[0],value:pick[1]});return}
